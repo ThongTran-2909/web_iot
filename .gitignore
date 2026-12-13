@@ -1,0 +1,15 @@
+# Khóa bảo mật Firebase (TUYỆT ĐỐI KHÔNG PUSH LÊN GITHUB)
+*firebase-admin*.json
+serviceAccountKey.json
+.env
+
+# File dữ liệu và log chạy thử cục bộ
+*.db
+*.sqlite
+*.log
+
+# Môi trường ảo Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/

@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RCOS Enterprise | Smart Parking Control Panel</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --dark-bg: #09090b;
+            --panel-bg: #18181b;
+            --panel-border: #27272a;
+            --text-primary: #f4f4f5;
+            --text-secondary: #a1a1aa;
+            --accent-blue: #3b82f6;
+            --accent-blue-hover: #2563eb;
+            --success: #10b981;
+            --success-glow: rgba(16, 185, 129, 0.2);
+            --danger: #ef4444;
+            --danger-glow: rgba(239, 68, 68, 0.2);
+            --warning: #f59e0b;
+            --sidebar-width: 280px;
+            --header-height: 70px;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+        body {
+            font-family: 'Inter', 'Segoe UI', sans-serif;
+            background-color: var(--dark-bg);
+            color: var(--text-primary);
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+            font-size: 14px;
+        }
+
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: var(--dark-bg); }
+        ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: var(--accent-blue); }
+
+        .app-sidebar {
+            width: var(--sidebar-width);
+            background-color: var(--panel-bg);
+            border-right: 1px solid var(--panel-border);
+            display: flex;
+            flex-direction: column;
+            box-shadow: 2px 0 10px rgba(0,0,0,0.5);
+            z-index: 100;
+        }
+
+        .brand-logo {
+            height: var(--header-height);
+            display: flex;
+            align-items: center;
+            padding: 0 24px;
+            border-bottom: 1px solid var(--panel-border);
+            background: linear-gradient(180deg, #18181b 0%, #09090b 100%);
+        }
+        .brand-logo i { font-size: 24px; color: var(--accent-blue); margin-right: 12px; }
+        .brand-logo h1 { font-size: 18px; font-weight: 800; letter-spacing: 1px; color: #fff; }
+        .brand-logo span { color: var(--accent-blue); }
+
+        .nav-menu {
+            padding: 24px 12px;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .nav-item {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 14px 20px;
+            border-radius: 8px;
+            color: var(--text-secondary);
+            text-decoration: none;
+            font-weight: 600;
+            transition: all 0.2s ease-in-out;
+            cursor: pointer;
+        }
+        .nav-item i { font-size: 18px; width: 24px; text-align: center; transition: 0.2s; }
+        .nav-item:hover { background-color: rgba(255,255,255,0.05); color: var(--text-primary); }
+        .nav-item.active { background-color: var(--accent-blue); color: #fff; box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3); }
+        .nav-item.active i { transform: scale(1.1); }
+
+        .sys-info-box {
+            margin: 20px;
+            padding: 16px;
+            background-color: var(--dark-bg);
+            border-radius: 8px;
+            border: 1px solid var(--panel-border);
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+        .sys-info-box div { margin-bottom: 8px; display: flex; justify-content: space-between; }
+        .sys-info-box strong { color: var(--text-primary); }
+
+        .app-main { flex: 1; display: flex; flex-direction: column; position: relative; }
+
+        .app-header {
+            height: var(--header-height);
+            background-color: var(--panel-bg);
+            border-bottom: 1px solid var(--panel-border);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 32px;
+        }
+
+        .status-badge {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(16, 185, 129, 0.1);
+            border: 1px solid rgba(16, 185, 129, 0.2);
+            color: var(--success);
+            padding: 8px 16px;
+            border-radius: 50px;
+            font-weight: 700;
+            font-size: 13px;
+            letter-spacing: 0.5px;
+        }
+        .dot-pulse { width: 10px; height: 10px; background-color: var(--success); border-radius: 50%; animation: blink 1.2s infinite; }
+
+        .header-tools { display: flex; align-items: center; gap: 24px; color: var(--text-secondary); }
+        .header-tools .clock {
+            font-size: 16px; font-weight: 600; font-family: monospace;
+            color: var(--text-primary); background: var(--dark-bg);
+            padding: 6px 12px; border-radius: 6px; border: 1px solid var(--panel-border);
+        }
+
+        .page-content {
+            padding: 32px;
+            overflow-y: auto;
+            height: calc(100vh - var(--header-height));
+            display: none;
+            animation: fadeIn 0.4s ease;
+        }
+        .page-content.active { display: flex; flex-direction: column; gap: 24px; }
+
+        .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+
+        .stat-card {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 24px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: relative;
+            overflow: hidden;
+        }
+        .stat-card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; }
+        .stat-card.c-blue::before { background-color: var(--accent-blue); }
+        .stat-card.c-green::before { background-color: var(--success); }
+        .stat-card.c-red::before { background-color: var(--danger); }
+        .stat-card.c-yellow::before { background-color: var(--warning); }
+
+        .stat-details h4 { color: var(--text-secondary); font-size: 13px; text-transform: uppercase; font-weight: 600; margin-bottom: 10px; }
+        .stat-details h2 { color: var(--text-primary); font-size: 32px; font-weight: 800; font-family: monospace; }
+
+        .stat-icon {
+            width: 56px; height: 56px; border-radius: 12px;
+            display: flex; justify-content: center; align-items: center; font-size: 24px;
+        }
+        .c-blue .stat-icon { background: rgba(59,130,246,0.15); color: var(--accent-blue); }
+        .c-green .stat-icon { background: var(--success-glow); color: var(--success); }
+        .c-red .stat-icon { background: var(--danger-glow); color: var(--danger); }
+        .c-yellow .stat-icon { background: rgba(245,158,11,0.15); color: var(--warning); }
+
+        .middle-row { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+
+        .panel {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+        }
+        .panel-header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 20px; border-bottom: 1px solid var(--panel-border); padding-bottom: 15px;
+        }
+        .panel-title { font-size: 16px; font-weight: 700; color: var(--text-primary); display: flex; align-items: center; gap: 10px; }
+        .panel-title i { color: var(--accent-blue); }
+
+        .camera-container {
+            position: relative;
+            background-color: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 2px solid #3f3f46;
+            flex: 1;
+            min-height: 350px;
+        }
+        .camera-container img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+        .cam-hud {
+            position: absolute; top: 16px; left: 16px; right: 16px;
+            display: flex; justify-content: space-between; pointer-events: none;
+        }
+        .hud-badge {
+            background: rgba(0,0,0,0.75); padding: 6px 12px; border-radius: 6px;
+            font-family: monospace; font-size: 13px; color: var(--success);
+            border: 1px solid var(--success); display: flex; align-items: center; gap: 8px;
+        }
+
+        .btn {
+            padding: 16px; border-radius: 8px; border: none; font-size: 14px; font-weight: 700;
+            text-transform: uppercase; cursor: pointer; transition: all 0.2s;
+            display: flex; justify-content: center; align-items: center; gap: 10px; color: #fff;
+        }
+        .btn-export { background-color: var(--dark-bg); border: 1px solid var(--panel-border); color: var(--text-primary); padding: 8px 16px; }
+        .btn-export:hover { background-color: var(--accent-blue); border-color: var(--accent-blue); }
+
+        .chart-container { position: relative; height: 350px; width: 100%; }
+
+        .data-table-wrapper {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 12px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th {
+            background-color: var(--dark-bg); color: var(--text-secondary);
+            padding: 16px 24px; font-size: 13px; text-transform: uppercase;
+            letter-spacing: 0.5px; border-bottom: 1px solid var(--panel-border);
+        }
+        td { padding: 16px 24px; border-bottom: 1px solid var(--panel-border); color: var(--text-primary); vertical-align: middle; }
+        tr:hover td { background-color: rgba(255,255,255,0.02); }
+
+        .status-pill {
+            padding: 6px 12px; border-radius: 50px; font-size: 12px; font-weight: 800;
+            text-align: center; display: inline-block; min-width: 100px; letter-spacing: 0.5px;
+        }
+        .pill-allowed { background: var(--success-glow); color: var(--success); border: 1px solid rgba(16,185,129,0.3); }
+        .pill-denied { background: var(--danger-glow); color: var(--danger); border: 1px solid rgba(239,68,68,0.3); }
+        .pill-manual { background: rgba(245,158,11,0.15); color: var(--warning); border: 1px solid rgba(245,158,11,0.3); }
+
+        .plate-box {
+            font-family: 'Courier New', Courier, monospace; font-size: 18px; font-weight: 800;
+            background: #e2e8f0; color: #0f172a; padding: 6px 14px; border-radius: 6px;
+            border: 2px solid #94a3b8; display: inline-block;
+        }
+
+        .progress-wrapper { display: flex; align-items: center; gap: 12px; }
+        .progress-bar { flex: 1; height: 8px; background: var(--dark-bg); border-radius: 4px; overflow: hidden; border: 1px solid var(--panel-border); }
+        .progress-fill { height: 100%; transition: width 0.5s ease; }
+        .progress-text { font-family: monospace; font-size: 13px; font-weight: 600; width: 45px; text-align: right; }
+
+        @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0.2; } 100% { opacity: 1; } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .terminal-box {
+            background: #000; border: 1px solid #3f3f46; border-radius: 8px;
+            padding: 16px; height: 260px; overflow-y: auto;
+            font-family: monospace; font-size: 13px; line-height: 1.6;
+        }
+        .log-line { border-bottom: 1px dashed #27272a; padding: 4px 0; }
+        .log-time { color: var(--accent-blue); margin-right: 10px; }
+        .log-info { color: var(--text-primary); }
+        .log-success { color: var(--success); }
+        .log-err { color: var(--danger); }
+    </style>
+</head>
+<body>
+
+    <aside class="app-sidebar">
+        <div class="brand-logo">
+            <i class="fa-solid fa-microchip"></i>
+            <h1>RCOS <span>PANEL</span></h1>
+        </div>
+
+        <nav class="nav-menu">
+            <div class="nav-item active" onclick="switchTab('tab-dashboard', this)">
+                <i class="fa-solid fa-layer-group"></i> Tổng Quan
+            </div>
+            <div class="nav-item" onclick="switchTab('tab-logs', this)">
+                <i class="fa-solid fa-database"></i> Dữ Liệu SQLite
+            </div>
+            <div class="nav-item" onclick="switchTab('tab-devices', this)">
+                <i class="fa-solid fa-microchip"></i> Boards & Ngoại Vi
+            </div>
+            <div class="nav-item" onclick="switchTab('tab-settings', this)">
+                <i class="fa-solid fa-sliders"></i> Cấu hình
+            </div>
+        </nav>
+
+        <div class="sys-info-box">
+            <div><span>Edge Node:</span> <strong>Raspberry Pi 4</strong></div>
+            <div><span>Nhiệt độ CPU:</span> <strong id="sys-temp" style="color: var(--warning)">0.0 °C</strong></div>
+            <div><span>RAM Usage:</span> <strong id="sys-ram">0 %</strong></div>
+            <div><span>Firmware:</span> <strong>v3.1.0 Pro</strong></div>
+        </div>
+    </aside>
+
+    <main class="app-main">
+        <header class="app-header">
+            <div class="status-badge">
+                <div class="dot-pulse"></div>
+                SYSTEM ONLINE (MONITORING MODE)
+            </div>
+            <div class="header-tools">
+                <div class="clock" id="live-clock">00:00:00</div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <img src="https://ui-avatars.com/api/?name=Admin+RCOS&background=3b82f6&color=fff&rounded=true" width="36" height="36" alt="Avatar">
+                    <div style="line-height: 1.2;">
+                        <div style="font-weight: 700; color: #fff;">Quản trị viên</div>
+                        <div style="font-size: 12px; color: var(--success);">Đang trực</div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- TAB 1: DASHBOARD -->
+        <section id="tab-dashboard" class="page-content active">
+            <div class="stats-row">
+                <div class="stat-card c-blue">
+                    <div class="stat-details">
+                        <h4>Tổng lượt xe hôm nay</h4>
+                        <h2 id="val-total">0</h2>
+                    </div>
+                    <div class="stat-icon"><i class="fa-solid fa-car-side"></i></div>
+                </div>
+                <div class="stat-card c-green">
+                    <div class="stat-details">
+                        <h4>Lượt cho phép (ALLOWED)</h4>
+                        <h2 id="val-allowed">0</h2>
+                    </div>
+                    <div class="stat-icon"><i class="fa-solid fa-shield-check"></i></div>
+                </div>
+                <div class="stat-card c-red">
+                    <div class="stat-details">
+                        <h4>Lượt từ chối (DENIED)</h4>
+                        <h2 id="val-denied">0</h2>
+                    </div>
+                    <div class="stat-icon"><i class="fa-solid fa-shield-halved"></i></div>
+                </div>
+                <div class="stat-card c-yellow">
+                    <div class="stat-details">
+                        <h4>Trạng thái Barrier</h4>
+                        <h2 id="val-barrier" style="font-size: 24px; margin-top: 5px;">UNKNOWN</h2>
+                    </div>
+                    <div class="stat-icon"><i class="fa-solid fa-torii-gate"></i></div>
+                </div>
+            </div>
+
+            <div class="middle-row">
+                <div class="panel">
+                    <div class="panel-header">
+                        <div class="panel-title"><i class="fa-solid fa-video"></i> Luồng Camera IMX219 (CSI-2)</div>
+                        <span class="status-badge" style="padding: 4px 10px; font-size: 11px;">
+                            <div class="dot-pulse"></div> Live Stream
+                        </span>
+                    </div>
+                    <div class="camera-container">
+                        <div class="cam-hud">
+                            <div class="hud-badge"><div class="dot-pulse" style="background:#ef4444"></div> REC</div>
+                            <div class="hud-badge" style="color:var(--text-primary); border-color:var(--panel-border)">TinyML Model: Loaded</div>
+                        </div>
+                        <img src="{{ url_for('video_feed') }}" alt="Camera Stream Disconnected">
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <div class="panel-header">
+                        <div class="panel-title"><i class="fa-solid fa-chart-area"></i> Lưu lượng theo giờ</div>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="mainChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-terminal"></i> AI Processing Logs (Real-time)</div>
+                </div>
+                <div class="terminal-box" id="terminal-screen">
+                    <div class="log-line"><span class="log-time">[Init]</span> <span class="log-success">Hệ thống khởi động thành công. Đang đồng bộ Firebase Realtime Database...</span></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 2: DỮ LIỆU SQLITE -->
+        <section id="tab-logs" class="page-content">
+            <div class="panel" style="flex:1;">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-database"></i> Trích xuất Dữ liệu SQLite</div>
+                    <button class="btn btn-export"><i class="fa-solid fa-file-csv"></i> Xuất file CSV</button>
+                </div>
+                <div class="data-table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th width="10%"># Lượt</th>
+                                <th width="20%">Biển số (OCR)</th>
+                                <th width="20%">Độ tin cậy AI</th>
+                                <th width="15%">Quyết định</th>
+                                <th width="15%">Loại Xe</th>
+                                <th width="20%">Thời gian</th>
+                            </tr>
+                        </thead>
+                        <tbody id="db-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: BOARDS & NGOẠI VI -->
+        <section id="tab-devices" class="page-content">
+            <div class="panel">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-microchip"></i> Trạng thái Boards & Ngoại Vi</div>
+                    <span id="devices-overall-badge" class="status-badge" style="padding:4px 10px;font-size:11px;color:var(--warning)">Chưa kết nối thiết bị thật</span>
+                </div>
+                <div class="stats-row">
+                    <div class="stat-card c-blue">
+                        <div class="stat-details">
+                            <h4>Board Raspberry Pi</h4>
+                            <h2 id="device-pi-state" style="font-size:18px;color:var(--warning)">Chưa kết nối</h2>
+                        </div>
+                        <div class="stat-icon"><i class="fa-brands fa-raspberry-pi"></i></div>
+                    </div>
+                    <div class="stat-card c-yellow">
+                        <div class="stat-details">
+                            <h4>Đầu đọc RFID</h4>
+                            <h2 id="device-rfid-state" style="font-size:18px;color:var(--warning)">Chưa kết nối</h2>
+                        </div>
+                        <div class="stat-icon"><i class="fa-solid fa-id-card"></i></div>
+                    </div>
+                    <div class="stat-card c-red">
+                        <div class="stat-details">
+                            <h4>Camera</h4>
+                            <h2 id="device-camera-state" style="font-size:18px;color:var(--warning)">Chưa kết nối</h2>
+                        </div>
+                        <div class="stat-icon"><i class="fa-solid fa-video"></i></div>
+                    </div>
+                    <div class="stat-card c-green">
+                        <div class="stat-details">
+                            <h4>Cảm biến</h4>
+                            <h2 id="device-sensor-state" style="font-size:18px;color:var(--warning)">Chưa kết nối</h2>
+                        </div>
+                        <div class="stat-icon"><i class="fa-solid fa-wave-square"></i></div>
+                    </div>
+                </div>
+
+                <div style="display:flex;gap:32px;flex-wrap:wrap;margin-top:20px;padding-top:16px;border-top:1px solid var(--panel-border);color:var(--text-secondary)">
+                    <div>Mã thẻ RFID gần nhất: <strong id="hw-rfid-uid" style="color:var(--text-primary)">—</strong></div>
+                    <div>Cảm biến phát hiện xe: <strong id="hw-sensor-detect" style="color:var(--text-primary)">—</strong></div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-cloud"></i> LPR từ Firebase Realtime Database</div>
+                    <span id="firebase-state" style="color:var(--warning)">Chưa cấu hình</span>
+                </div>
+                <div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap;color:var(--text-secondary)">
+                    <div>Biển số mới nhất: <strong id="firebase-plate" style="color:var(--text-primary);font-size:20px">—</strong></div>
+                    <div>Độ tin cậy: <strong id="firebase-confidence" style="color:var(--text-primary)">—</strong></div>
+                    <div>Thời gian: <strong id="firebase-time" style="color:var(--text-primary)">—</strong></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 4: CẤU HÌNH -->
+        <section id="tab-settings" class="page-content">
+            <div class="panel">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-gear"></i> Cấu hình Hệ thống</div>
+                </div>
+                <div style="color: var(--text-secondary); line-height: 2;">
+                    <p><strong>Chế độ hoạt động:</strong> Giám sát 1 chiều (Raspberry Pi → Firebase Realtime Database → Web).</p>
+                    <hr style="border-color: var(--panel-border); margin: 20px 0;">
+                    <ul>
+                        <li>Ngưỡng tin cậy OCR (Threshold): <strong>85%</strong></li>
+                        <li>Timeout phát hiện mất kết nối Pi: <strong>15 Giây</strong></li>
+                        <li>Chu kỳ cập nhật giao diện: <strong>3 Giây</strong></li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        // 1. Đồng hồ
+        setInterval(() => {
+            document.getElementById('live-clock').innerText = new Date().toLocaleTimeString('vi-VN');
+        }, 1000);
+
+        // 2. Chuyển Tab
+        function switchTab(tabId, element) {
+            document.querySelectorAll('.page-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+            element.classList.add('active');
+            if (tabId === 'tab-logs') fetchLogsTable();
+        }
+
+        // 3. Biểu đồ Chart.js
+        Chart.defaults.color = '#94a3b8';
+        Chart.defaults.font.family = 'Inter';
+        const ctx = document.getElementById('mainChart').getContext('2d');
+        const trafficChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: ['07h', '08h', '09h', '10h', '11h', '12h'],
+                datasets: [{
+                    label: 'Số lượt truy cập',
+                    data: [0, 0, 0, 0, 0, 0],
+                    backgroundColor: 'rgba(59, 130, 246, 0.7)',
+                    borderColor: 'rgba(59, 130, 246, 1)',
+                    borderWidth: 1,
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    y: { grid: { color: 'rgba(39, 39, 42, 0.8)' }, beginAtZero: true },
+                    x: { grid: { display: false } }
+                }
+            }
+        });
+
+        // 4. Polling trạng thái hệ thống & phần cứng từ Flask API
+        async function fetchSystemStats() {
+            try {
+                const res = await fetch('/api/stats');
+                const json = await res.json();
+                if (json.status === 'success') {
+                    document.getElementById('val-total').innerText = json.data.total;
+                    document.getElementById('val-allowed').innerText = json.data.allowed;
+                    document.getElementById('val-denied').innerText = json.data.denied;
+
+                    const barrierEl = document.getElementById('val-barrier');
+                    barrierEl.innerText = json.hardware.barrier;
+                    if (json.hardware.barrier === 'OPEN') {
+                        barrierEl.style.color = 'var(--success)';
+                    } else if (json.hardware.barrier === 'CLOSED') {
+                        barrierEl.style.color = 'var(--danger)';
+                    } else {
+                        barrierEl.style.color = 'var(--warning)';
+                    }
+
+                    document.getElementById('sys-temp').innerText = json.hardware.cpu_temp + ' °C';
+                    document.getElementById('sys-ram').innerText = json.hardware.ram_usage + ' %';
+                    document.getElementById('hw-rfid-uid').innerText = json.hardware.rfid_last_uid || '—';
+                    document.getElementById('hw-sensor-detect').innerText = json.hardware.sensor_detected ? 'CÓ XE' : 'KHÔNG CÓ XE';
+
+                    const deviceLabels = { CONNECTED: 'Đang kết nối', DISCONNECTED: 'Chưa kết nối' };
+                    const deviceIds = {
+                        raspberry_pi: 'device-pi-state',
+                        rfid: 'device-rfid-state',
+                        camera: 'device-camera-state',
+                        sensor: 'device-sensor-state'
+                    };
+                    Object.entries(deviceIds).forEach(([key, id]) => {
+                        const element = document.getElementById(id);
+                        const connected = json.devices && json.devices[key] === 'CONNECTED';
+                        element.textContent = connected ? deviceLabels.CONNECTED : deviceLabels.DISCONNECTED;
+                        element.style.color = connected ? 'var(--success)' : 'var(--warning)';
+                    });
+
+                    const overallBadge = document.getElementById('devices-overall-badge');
+                    if (overallBadge) {
+                        const piOnline = json.devices && json.devices.raspberry_pi === 'CONNECTED';
+                        overallBadge.textContent = piOnline ? 'Thiết bị đang trực tuyến' : 'Chưa kết nối thiết bị thật';
+                        overallBadge.style.color = piOnline ? 'var(--success)' : 'var(--warning)';
+                    }
+
+                    trafficChart.data.datasets[0].data = [12, 45, 30, json.data.total + 5, 2, 8];
+                    trafficChart.update();
+                }
+            } catch (error) {
+                console.error("API Error: ", error);
+            }
+        }
+        setInterval(fetchSystemStats, 3000);
+        fetchSystemStats();
+
+        // 5. Kết nối SSE cho LPR từ Firebase
+        let lprEventSource = null;
+        async function connectFirebaseLpr() {
+            const state = document.getElementById('firebase-state');
+            try {
+                const response = await fetch('/api/firebase/status');
+                const result = await response.json();
+                if (result.status !== 'connected') {
+                    const statusText = {
+                        starting: 'Đang khởi tạo Firebase…',
+                        needs_credentials: 'Cần service account JSON',
+                        needs_dependency: 'Cần cài firebase-admin',
+                        connection_error: 'Không kết nối được Firebase'
+                    };
+                    state.textContent = statusText[result.status] || result.message || 'Firebase chưa kết nối';
+                    state.style.color = 'var(--warning)';
+                    setTimeout(connectFirebaseLpr, 5000);
+                    return;
+                }
+                if (lprEventSource) return;
+                lprEventSource = new EventSource('/api/lpr/stream');
+                lprEventSource.onopen = () => {
+                    state.textContent = 'Realtime đang hoạt động';
+                    state.style.color = 'var(--success)';
+                };
+                lprEventSource.onmessage = event => {
+                    const update = JSON.parse(event.data);
+                    if (update.status !== 'connected' || !update.data) return;
+                    const data = update.data;
+                    const record = data.lpr || data.result || data.data || data;
+                    document.getElementById('firebase-plate').textContent = record.plate || record.licensePlate || '—';
+                    document.getElementById('firebase-confidence').textContent = record.confidence == null ? '—' : `${record.confidence}%`;
+                    document.getElementById('firebase-time').textContent = record.timestamp || record.action_time || new Date().toLocaleString('vi-VN');
+                };
+                lprEventSource.onerror = () => {
+                    state.textContent = 'Đang khôi phục kết nối realtime…';
+                    state.style.color = 'var(--warning)';
+                };
+            } catch (error) {
+                state.textContent = 'Không đọc được trạng thái Firebase';
+                state.style.color = 'var(--danger)';
+                setTimeout(connectFirebaseLpr, 5000);
+            }
+        }
+        connectFirebaseLpr();
+
+        // 6. Tải bảng SQLite
+        async function fetchLogsTable() {
+            try {
+                const res = await fetch('/api/logs');
+                const json = await res.json();
+                if (json.status === 'success') {
+                    const tbody = document.getElementById('db-table-body');
+                    tbody.innerHTML = '';
+                    json.data.forEach(row => {
+                        let pillClass = 'pill-manual';
+                        if (row.status === 'ALLOWED') pillClass = 'pill-allowed';
+                        if (row.status === 'DENIED') pillClass = 'pill-denied';
+
+                        let progColor = 'var(--success)';
+                        if (row.confidence < 80) progColor = 'var(--warning)';
+                        if (row.confidence < 50) progColor = 'var(--danger)';
+
+                        const tr = document.createElement('tr');
+                        tr.innerHTML = `
+                            <td style="color:var(--text-secondary); font-family:monospace">L-${row.id.toString().padStart(4, '0')}</td>
+                            <td><span class="plate-box">${row.plate}</span></td>
+                            <td>
+                                <div class="progress-wrapper">
+                                    <div class="progress-bar">
+                                        <div class="progress-fill" style="width: ${row.confidence}%; background-color: ${progColor}"></div>
+                                    </div>
+                                    <span class="progress-text">${row.confidence}%</span>
+                                </div>
+                            </td>
+                            <td><span class="status-pill ${pillClass}">${row.status}</span></td>
+                            <td><i class="fa-solid ${row.vehicle_type === 'CAR' ? 'fa-car' : 'fa-motorcycle'}" style="color:var(--text-secondary)"></i> ${row.vehicle_type}</td>
+                            <td style="color:var(--text-secondary)">${row.action_time}</td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                }
+            } catch (e) { console.error("Logs Fetch Error: ", e); }
+        }
+        fetchLogsTable();
+    </script>
+</body>
+</html>
