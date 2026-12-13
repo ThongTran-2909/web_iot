@@ -55,41 +55,17 @@ app = Flask(__name__)
 # [2] CẦU NỐI FIREBASE REALTIME DATABASE
 # ==========================================
 class FirebaseBridge:
-    """Lắng nghe đồng thời 3 node: lpr/latest, telemetry và access_logs."""
+    """Đọc dữ liệu trực tiếp từ Firebase Realtime Database (tương thích Gunicorn/Render)."""
     def __init__(self):
         self.lock = threading.Lock()
         self.clients = set()
-
         self.lpr_ref = None
-        self.lpr_listener = None
-        self.latest_lpr = None
-
         self.telemetry_ref = None
-        self.telemetry_listener = None
-        self.telemetry = {}
-
         self.logs_ref = None
-        self.logs_listener = None
-        self.access_logs = []
-
+        self.latest_lpr = None
         self.status = "starting"
         self.message = "Đang khởi tạo Firebase"
-        self.thread = threading.Thread(target=self._connect, name="FirebaseBridge", daemon=True)
-        self.thread.start()
-
-    def _publish_lpr(self, payload):
-        with self.lock:
-            self.latest_lpr = payload
-            message = {"status": "connected", "data": payload}
-            for client in tuple(self.clients):
-                try:
-                    client.put_nowait(message)
-                except queue.Full:
-                    try:
-                        client.get_nowait()
-                        client.put_nowait(message)
-                    except (queue.Empty, queue.Full):
-                        pass
+        self._connect()  # Chạy trực tiếp, không đẩy sang thread phụ gây treo trên Gunicorn
 
     def _parse_logs(self, raw_data):
         if isinstance(raw_data, dict):
@@ -100,56 +76,14 @@ class FirebaseBridge:
             items = []
         return sorted(items, key=lambda x: x.get("id", 0), reverse=True)
 
-    def _handle_lpr_event(self, event):
-        try:
-            self._publish_lpr(self.lpr_ref.get())
-        except Exception:
-            logger.exception("Không thể đọc dữ liệu LPR mới từ Firebase.")
-
-    def _handle_telemetry_event(self, event):
-        try:
-            data = self.telemetry_ref.get()
-            with self.lock:
-                self.telemetry = data if isinstance(data, dict) else {}
-        except Exception:
-            logger.exception("Không thể đọc dữ liệu telemetry từ Firebase.")
-
-    def _handle_logs_event(self, event):
-        try:
-            raw = self.logs_ref.get()
-            with self.lock:
-                self.access_logs = self._parse_logs(raw)
-        except Exception:
-            logger.exception("Không thể đọc dữ liệu access_logs từ Firebase.")
-
-    def get_telemetry(self):
-        with self.lock:
-            return dict(self.telemetry)
-
-    def get_access_logs(self, limit=20):
-        with self.lock:
-            return list(self.access_logs[:limit])
-
-    def get_stats(self):
-        today = datetime.now().strftime('%Y-%m-%d')
-        with self.lock:
-            logs = list(self.access_logs)
-        today_logs = [r for r in logs if str(r.get("action_time", "")).startswith(today)]
-        return {
-            "total": len(today_logs),
-            "allowed": sum(1 for r in today_logs if r.get("status") == "ALLOWED"),
-            "denied": sum(1 for r in today_logs if r.get("status") == "DENIED"),
-            "hourly": {}
-        }
-
     def _connect(self):
         if not Config.FIREBASE_SERVICE_ACCOUNT_PATH:
             self.status = "needs_credentials"
-            self.message = "Thiếu đường dẫn service account JSON"
+            self.message = "Thiếu biến FIREBASE_SERVICE_ACCOUNT_PATH"
             return
         if not os.path.isfile(Config.FIREBASE_SERVICE_ACCOUNT_PATH):
             self.status = "needs_credentials"
-            self.message = "Không tìm thấy service account JSON"
+            self.message = f"Không tìm thấy file: {Config.FIREBASE_SERVICE_ACCOUNT_PATH}"
             return
 
         try:
@@ -166,43 +100,57 @@ class FirebaseBridge:
                     name="rcos-web"
                 )
 
-            # 1. LPR mới nhất
             self.lpr_ref = firebase_db.reference(Config.FIREBASE_LPR_PATH, app=firebase_app)
-            self._publish_lpr(self.lpr_ref.get())
-            self.lpr_listener = self.lpr_ref.listen(self._handle_lpr_event)
-
-            # 2. Telemetry từ Raspberry Pi
             self.telemetry_ref = firebase_db.reference(Config.FIREBASE_TELEMETRY_PATH, app=firebase_app)
-            initial_tele = self.telemetry_ref.get()
-            with self.lock:
-                self.telemetry = initial_tele if isinstance(initial_tele, dict) else {}
-            self.telemetry_listener = self.telemetry_ref.listen(self._handle_telemetry_event)
-
-            # 3. Lịch sử xe ra vào đồng bộ từ SQLite của Pi
             self.logs_ref = firebase_db.reference(Config.FIREBASE_LOGS_PATH, app=firebase_app)
-            with self.lock:
-                self.access_logs = self._parse_logs(self.logs_ref.get())
-            self.logs_listener = self.logs_ref.listen(self._handle_logs_event)
 
             self.status = "connected"
-            self.message = "Realtime listener đang hoạt động"
-            logger.info("Đã kết nối Firebase: lpr/latest, telemetry, access_logs.")
-        except ImportError:
-            self.status = "needs_dependency"
-            self.message = "Chưa cài firebase-admin; cài theo requirements.txt"
-            logger.exception("Thiếu thư viện Firebase Admin SDK.")
-        except Exception:
+            self.message = "Đã kết nối Firebase Realtime DB"
+            logger.info("Đã kết nối Firebase thành công.")
+        except Exception as e:
             self.status = "connection_error"
-            self.message = "Không thể kết nối Firebase; kiểm tra credential, quyền và databaseURL"
+            self.message = f"Lỗi kết nối Firebase: {e}"
             logger.exception("Khởi tạo Firebase Admin SDK thất bại.")
+
+    def get_telemetry(self):
+        if self.status != "connected" or not self.telemetry_ref:
+            return {}
+        try:
+            data = self.telemetry_ref.get()
+            return data if isinstance(data, dict) else {}
+        except Exception:
+            logger.exception("Lỗi đọc telemetry từ Firebase.")
+            return {}
+
+    def get_access_logs(self, limit=30):
+        if self.status != "connected" or not self.logs_ref:
+            return []
+        try:
+            raw = self.logs_ref.get()
+            return self._parse_logs(raw)[:limit]
+        except Exception:
+            logger.exception("Lỗi đọc access_logs từ Firebase.")
+            return []
+
+    def get_stats(self):
+        today = datetime.now().strftime('%Y-%m-%d')
+        logs = self.get_access_logs(limit=200)
+        today_logs = [r for r in logs if str(r.get("action_time", "")).startswith(today)]
+        return {
+            "total": len(today_logs),
+            "allowed": sum(1 for r in today_logs if r.get("status") == "ALLOWED"),
+            "denied": sum(1 for r in today_logs if r.get("status") == "DENIED"),
+            "hourly": {}
+        }
 
     def subscribe(self):
         client = queue.Queue(maxsize=1)
         with self.lock:
             self.clients.add(client)
+            latest = self.lpr_ref.get() if (self.status == "connected" and self.lpr_ref) else None
             initial = {"status": self.status, "message": self.message}
-            if self.latest_lpr is not None:
-                initial["data"] = self.latest_lpr
+            if latest is not None:
+                initial["data"] = latest
             client.put_nowait(initial)
         return client
 
