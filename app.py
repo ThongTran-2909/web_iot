@@ -494,10 +494,15 @@ class FirebaseLprBridge:
         self.clients = set()
         self.listener = None
         self.telemetry_listener = None
+        self.logs_listener = None
+        self.camera_listener = None
         self.reference = None
         self.telemetry_ref = None
+        self.logs_ref = None
+        self.camera_ref = None
         self.latest = None
         self.telemetry = {}
+        self.camera_frame_bytes = None
         self.status = "starting"
         self.message = "Đang khởi tạo Firebase"
         self.thread = threading.Thread(target=self._connect, name="FirebaseBridge", daemon=True)
@@ -533,7 +538,38 @@ class FirebaseLprBridge:
 
     def get_telemetry(self):
         with self.lock:
-            return dict(self.telemetry)
+            tele = dict(self.telemetry)
+        if not tele and self.telemetry_ref is not None:
+            try:
+                fresh = self.telemetry_ref.get()
+                if isinstance(fresh, dict):
+                    with self.lock:
+                        self.telemetry = fresh
+                    return fresh
+            except Exception:
+                pass
+        return tele
+
+    def _handle_camera_event(self, event):
+        try:
+            if self.camera_ref is not None:
+                self._update_camera_frame(self.camera_ref.get())
+        except Exception:
+            pass
+
+    def _update_camera_frame(self, payload):
+        if isinstance(payload, dict) and payload.get("image_b64"):
+            import base64
+            try:
+                raw = base64.b64decode(payload["image_b64"])
+                with self.lock:
+                    self.camera_frame_bytes = raw
+            except Exception:
+                pass
+
+    def get_camera_frame_bytes(self):
+        with self.lock:
+            return self.camera_frame_bytes
 
     def _handle_access_logs_event(self, event):
         try:
@@ -569,22 +605,32 @@ class FirebaseLprBridge:
                     name="rcos-web"
                 )
 
-            # 1. Lắng nghe node LPR
+            # 1. Đọc & lắng nghe node LPR
             self.reference = firebase_db.reference(Config.FIREBASE_LPR_PATH, app=firebase_app)
             self._publish(self.reference.get())
-            self.listener = self.reference.listen(self._handle_database_event)
 
-            # 2. Lắng nghe node Telemetry từ Raspberry Pi
+            # 2. Đọc & lắng nghe node Telemetry từ Raspberry Pi
             self.telemetry_ref = firebase_db.reference(Config.FIREBASE_TELEMETRY_PATH, app=firebase_app)
             initial_tele = self.telemetry_ref.get()
             with self.lock:
                 self.telemetry = initial_tele if isinstance(initial_tele, dict) else {}
+
+            # Đánh dấu connected ngay sau khi kết nối & đọc xong dữ liệu ban đầu
+            self.status = "connected"
+            self.message = "Realtime listener đang hoạt động"
+
+            self.listener = self.reference.listen(self._handle_database_event)
             self.telemetry_listener = self.telemetry_ref.listen(self._handle_telemetry_event)
 
             # 3. Đồng bộ node access_logs từ Firebase về SQLite Web
             self.logs_ref = firebase_db.reference("access_logs", app=firebase_app)
             db.upsert_access_logs_from_firebase(self.logs_ref.get())
             self.logs_listener = self.logs_ref.listen(self._handle_access_logs_event)
+
+            # 4. Đọc & lắng nghe khung hình camera từ Pi (nếu Pi có đẩy lên)
+            self.camera_ref = firebase_db.reference("camera/latest_frame", app=firebase_app)
+            self._update_camera_frame(self.camera_ref.get())
+            self.camera_listener = self.camera_ref.listen(self._handle_camera_event)
 
             self.status = "connected"
             self.message = "Realtime listener đang hoạt động"
@@ -647,6 +693,10 @@ class CameraStream:
         return frame
 
     def get_frame(self):
+        fb_frame = firebase_lpr.get_camera_frame_bytes()
+        if fb_frame is not None:
+            return fb_frame
+
         if self.is_running:
             success, frame = self.camera.read()
             if not success:
@@ -876,7 +926,7 @@ def _compute_parking_status(records):
 
 
 @app.route('/api/vehicle/lookup', methods=['GET'])
-@login_required
+@admin_required
 def api_vehicle_lookup():
     q = (request.args.get('q') or '').strip()
     if not q:
@@ -896,15 +946,20 @@ def api_vehicle_lookup():
 @login_required
 def api_user_my_vehicles():
     user = get_current_user()
+    my_plate = (user.get("plate_number") or "").strip().upper()
+    my_rfid = (user.get("rfid_uid") or "").strip().upper()
     records = []
     seen = set()
-    for term in (user.get("plate_number"), user.get("rfid_uid")):
+    for term in (my_plate, my_rfid):
         if term:
-            for rec in db.lookup_vehicle_records(term, limit=30):
-                key = (rec.get("source"), rec.get("id"))
-                if key not in seen:
-                    seen.add(key)
-                    records.append(rec)
+            for rec in db.lookup_vehicle_records(term, limit=50):
+                rec_plate = (rec.get("plate") or "").strip().upper()
+                rec_rfid = (rec.get("rfid_uid") or "").strip().upper()
+                if (my_plate and rec_plate == my_plate) or (my_rfid and rec_rfid == my_rfid):
+                    key = (rec.get("source"), rec.get("id"))
+                    if key not in seen:
+                        seen.add(key)
+                        records.append(rec)
     records.sort(key=lambda x: str(x.get("action_time") or ""), reverse=True)
     in_parking, latest = _compute_parking_status(records)
     return jsonify({

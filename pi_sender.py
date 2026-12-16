@@ -135,6 +135,9 @@ def sync_sqlite_to_firebase():
 
 
 HW_STATE_FILE = ".hw_state.json"
+CAM_SNAP_FILE = os.getenv("CAM_SNAP_FILE", "data/snapshots/latest_cam.jpg")
+camera_ref = db.reference("camera/latest_frame")
+_last_cam_mtime = 0.0
 
 
 def _read_hw_state():
@@ -149,7 +152,24 @@ def _read_hw_state():
     return {}
 
 
-print("🚀 Đang đồng bộ SQLite & Telemetry từ Raspberry Pi lên Firebase...")
+def _push_camera_snapshot():
+    global _last_cam_mtime
+    try:
+        if not os.path.isfile(CAM_SNAP_FILE):
+            return
+        mtime = os.path.getmtime(CAM_SNAP_FILE)
+        if mtime <= _last_cam_mtime:
+            return
+        import base64
+        with open(CAM_SNAP_FILE, "rb") as f:
+            b64 = base64.b64encode(f.read()).decode("ascii")
+        camera_ref.set({"image_b64": b64, "ts": int(mtime)})
+        _last_cam_mtime = mtime
+    except Exception:
+        pass
+
+
+print("🚀 Đang đồng bộ SQLite, Camera & Telemetry từ Raspberry Pi lên Firebase...")
 
 while True:
     try:
@@ -175,6 +195,9 @@ while True:
 
         # 2. Đồng bộ dữ liệu mới từ SQLite lên Firebase
         sync_sqlite_to_firebase()
+
+        # 3. Đẩy khung hình camera mới nhất lên màn hình giám sát Web
+        _push_camera_snapshot()
 
     except Exception as e:
         print("Lỗi gửi Firebase:", e)

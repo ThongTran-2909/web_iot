@@ -153,9 +153,10 @@
                 </div>
             </section>
 
-            <!-- TRA CỨU NHANH SQLITE -->
+            {% if current_user.role == 'admin' %}
+            <!-- TRA CỨU NHANH SQLITE (CHỈ ADMIN) -->
             <section class="card">
-                <h2><i class="fa-solid fa-magnifying-glass"></i> Tra cứu xe nhanh trong SQLite</h2>
+                <h2><i class="fa-solid fa-magnifying-glass"></i> Tra cứu xe nhanh trong SQLite (Admin)</h2>
                 <div class="search-row">
                     <input type="text" id="lookup-input" placeholder="Nhập biển số (vd: 99-H7 7060) hoặc mã RFID (26:65:02:07)">
                     <button type="button" class="btn btn-blue" onclick="lookupVehicle()">Tra cứu</button>
@@ -164,6 +165,7 @@
                     Nhập biển số hoặc UID thẻ để truy vấn trực tiếp từ cơ sở dữ liệu SQLite.
                 </div>
             </section>
+            {% endif %}
         </div>
 
         <!-- LỊCH SỬ XE -->
