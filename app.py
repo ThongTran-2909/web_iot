@@ -505,8 +505,17 @@ class FirebaseLprBridge:
         self.camera_frame_bytes = None
         self.status = "starting"
         self.message = "Đang khởi tạo Firebase"
-        self.thread = threading.Thread(target=self._connect, name="FirebaseBridge", daemon=True)
-        self.thread.start()
+        self._started_pid = None
+        self.ensure_running()
+
+    def ensure_running(self):
+        pid = os.getpid()
+        if self._started_pid != pid:
+            with self.lock:
+                if self._started_pid != pid:
+                    self._started_pid = pid
+                    self.thread = threading.Thread(target=self._connect, name="FirebaseBridge", daemon=True)
+                    self.thread.start()
 
     def _publish(self, payload):
         with self.lock:
@@ -537,6 +546,7 @@ class FirebaseLprBridge:
             logger.exception("Không thể đọc dữ liệu telemetry từ Firebase.")
 
     def get_telemetry(self):
+        self.ensure_running()
         with self.lock:
             tele = dict(self.telemetry)
         if not tele and self.telemetry_ref is not None:
@@ -890,6 +900,7 @@ def api_logs():
 
 @app.route('/api/firebase/status', methods=['GET'])
 def api_firebase_status():
+    firebase_lpr.ensure_running()
     return jsonify({"status": firebase_lpr.status, "message": firebase_lpr.message})
 
 @app.route('/api/lpr/stream', methods=['GET'])
