@@ -134,24 +134,42 @@ def sync_sqlite_to_firebase():
         print("Lỗi đọc/đồng bộ SQLite:", e)
 
 
+HW_STATE_FILE = ".hw_state.json"
+
+
+def _read_hw_state():
+    try:
+        import json
+        with open(HW_STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
 print("🚀 Đang đồng bộ SQLite & Telemetry từ Raspberry Pi lên Firebase...")
 
 while True:
     try:
-        # 1. Đẩy trạng thái phần cứng
+        hw = _read_hw_state()
+        devs = hw.get("devices") if isinstance(hw.get("devices"), dict) else {}
+        # 1. Đẩy trạng thái phần cứng thật từ .hw_state.json
         payload = {
             "last_seen": int(time.time()),
             "cpu_temp": get_cpu_temp(),
             "ram_usage": int(psutil.virtual_memory().percent),
-            "barrier": "CLOSED",
-            "rfid_last_uid": "CHƯA QUẸT",
-            "sensor_detected": False,
+            "barrier": hw.get("barrier", "CLOSED"),
+            "rfid_last_uid": hw.get("rfid_last_uid", "CHƯA QUẸT"),
+            "sensor_detected": bool(hw.get("sensor_detected", False)),
+            "ultrasonic_cm": hw.get("ultrasonic_cm"),
             "devices": {
-                "raspberry_pi": "CONNECTED",
-                "rfid": "CONNECTED",
-                "camera": "CONNECTED",
-                "sensor": "CONNECTED"
-            }
+                "raspberry_pi": devs.get("raspberry_pi", "CONNECTED"),
+                "rfid": devs.get("rfid", "CONNECTED"),
+                "camera": devs.get("camera", "CONNECTED"),
+                "sensor": devs.get("sensor", "CONNECTED"),
+            },
         }
         telemetry_ref.set(payload)
 
@@ -161,4 +179,4 @@ while True:
     except Exception as e:
         print("Lỗi gửi Firebase:", e)
 
-    time.sleep(3)
+    time.sleep(2)
