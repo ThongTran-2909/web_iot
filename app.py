@@ -162,25 +162,7 @@ class DatabaseManager:
                 logger.error(f"Lỗi khởi tạo Database: {e}")
 
     def _seed_mock_data(self, conn, cursor):
-        cursor.execute("SELECT COUNT(*) FROM access_logs")
-        if cursor.fetchone()[0] == 0:
-            logger.info("Đang tạo dữ liệu mẫu (Seeding)...")
-            base_time = datetime.now() - timedelta(hours=5)
-            mock_data = [
-                ('51A-123.45', 'ALLOWED', 98.5, 'CAR', base_time + timedelta(minutes=10)),
-                ('29B-678.90', 'DENIED', 45.2, 'MOTO', base_time + timedelta(minutes=25)),
-                ('59C-112.33', 'ALLOWED', 92.1, 'CAR', base_time + timedelta(minutes=40)),
-                ('60D-999.88', 'MANUAL', 0.0, 'UNKNOWN', base_time + timedelta(minutes=55)),
-                ('61E-777.66', 'ALLOWED', 95.7, 'MOTO', base_time + timedelta(minutes=110)),
-                ('47F-555.44', 'ALLOWED', 89.4, 'CAR', base_time + timedelta(minutes=140)),
-                ('12G-333.22', 'DENIED', 30.1, 'UNKNOWN', base_time + timedelta(minutes=160)),
-            ]
-            for data in mock_data:
-                cursor.execute(
-                    "INSERT INTO access_logs (plate, status, confidence, vehicle_type, action_time) VALUES (?, ?, ?, ?, ?)",
-                    data
-                )
-            cursor.execute("INSERT OR IGNORE INTO sys_config (key, value) VALUES ('barrier_status', 'CLOSED')")
+        cursor.execute("INSERT OR IGNORE INTO sys_config (key, value) VALUES ('barrier_status', 'CLOSED')")
 
     def _seed_default_users(self, cursor):
         cursor.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'")
@@ -392,6 +374,17 @@ class DatabaseManager:
             conn.commit()
             conn.close()
             return True, "Đã cập nhật trạng thái request."
+
+    def clear_all_logs(self):
+        with self.lock:
+            conn = self.get_connection()
+            tables = self._get_tables(conn)
+            for t in ("access_logs", "gate_logs", "vehicle_logs"):
+                if t in tables:
+                    conn.execute(f"DELETE FROM {t}")
+                    conn.execute("DELETE FROM sqlite_sequence WHERE name = ?", (t,))
+            conn.commit()
+            conn.close()
 
     def get_dashboard_stats(self):
         with self.lock:
@@ -1050,6 +1043,21 @@ def api_admin_search_logs():
     limit = min(int(request.args.get("limit", 100)), 500)
     records = db.lookup_vehicle_records(q, limit=limit)
     return jsonify({"status": "success", "data": records})
+
+
+@app.route('/api/admin/logs/clear', methods=['POST'])
+@admin_required
+def api_admin_clear_logs():
+    db.clear_all_logs()
+    try:
+        firebase_lpr.ensure_running()
+        if firebase_lpr.logs_ref is not None:
+            firebase_lpr.logs_ref.delete()
+        if firebase_lpr.reference is not None:
+            firebase_lpr.reference.delete()
+    except Exception as e:
+        logger.warning(f"Lỗi xóa Firebase logs: {e}")
+    return jsonify({"status": "success", "message": "Đã xóa sạch lịch sử SQLite & Firebase!"})
 
 
 @app.route('/api/admin/logs/export.csv', methods=['GET'])

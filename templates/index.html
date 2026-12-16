@@ -359,23 +359,7 @@
                 </div>
             </div>
 
-            <div class="middle-row">
-                <div class="panel">
-                    <div class="panel-header">
-                        <div class="panel-title"><i class="fa-solid fa-video"></i> Luồng Camera IMX219 (CSI-2)</div>
-                        <span class="status-badge" style="padding: 4px 10px; font-size: 11px;">
-                            <div class="dot-pulse"></div> Live Stream
-                        </span>
-                    </div>
-                    <div class="camera-container">
-                        <div class="cam-hud">
-                            <div class="hud-badge"><div class="dot-pulse" style="background:#ef4444"></div> REC</div>
-                            <div class="hud-badge" style="color:var(--text-primary); border-color:var(--panel-border)">TinyML Model: Loaded</div>
-                        </div>
-                        <img src="{{ url_for('video_feed') }}" alt="Camera Stream Disconnected">
-                    </div>
-                </div>
-
+            <div class="middle-row" style="grid-template-columns: 1fr;">
                 <div class="panel">
                     <div class="panel-header">
                         <div class="panel-title"><i class="fa-solid fa-chart-area"></i> Lưu lượng theo giờ</div>
@@ -405,6 +389,7 @@
                         <input type="text" id="admin-log-search" placeholder="Tìm biển số / RFID..." style="padding:7px 10px; border-radius:6px; border:1px solid var(--panel-border); background:#09090b; color:#fff; font-size:13px;">
                         <button style="padding:8px 14px; border-radius:6px; border:none; background:var(--accent-blue); color:#fff; cursor:pointer; font-weight:600;" onclick="searchAdminLogs()">Tra cứu</button>
                         <a href="/api/admin/logs/export.csv" class="btn btn-export" style="text-decoration:none;"><i class="fa-solid fa-file-csv"></i> Xuất file CSV</a>
+                        <button style="padding:8px 14px; border-radius:6px; border:none; background:var(--danger); color:#fff; cursor:pointer; font-weight:600;" onclick="clearAllLogs()"><i class="fa-solid fa-trash"></i> Xóa lịch sử</button>
                     </div>
                 </div>
                 <div class="data-table-wrapper">
@@ -860,6 +845,15 @@
             if (!confirm('Xóa tài khoản này?')) return;
             await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
             loadAdminUsers();
+        }
+
+        async function clearAllLogs() {
+            if (!confirm('Xóa sạch toàn bộ lịch sử xe trong SQLite và Firebase?')) return;
+            const res = await fetch('/api/admin/logs/clear', { method: 'POST' });
+            const json = await res.json();
+            alert(json.message || 'Đã xóa!');
+            fetchLogsTable();
+            fetchSystemStats();
         }
     </script>
 </body>
