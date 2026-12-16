@@ -501,7 +501,7 @@ class FirebaseLprBridge:
         self.message = "Đang khởi tạo Firebase"
         self._started_pid = None
         self._ready_event = threading.Event()
-        self.ensure_running()
+        # Không start thread ở import-time để tránh lỗi fork() của gunicorn trên Render
 
     def ensure_running(self, wait_sec=0.0):
         pid = os.getpid()
@@ -604,6 +604,7 @@ class FirebaseLprBridge:
             import firebase_admin
             from firebase_admin import credentials, db as firebase_db
 
+            self.message = "Bước 1: Init Firebase SDK"
             try:
                 firebase_app = firebase_admin.get_app("rcos-web")
             except ValueError:
@@ -617,49 +618,43 @@ class FirebaseLprBridge:
                     name="rcos-web"
                 )
 
-            # 1. Đọc & lắng nghe node LPR
             self.reference = firebase_db.reference(Config.FIREBASE_LPR_PATH, app=firebase_app)
-            self._publish(self.reference.get())
-
-            # 2. Đọc & lắng nghe node Telemetry từ Raspberry Pi
             self.telemetry_ref = firebase_db.reference(Config.FIREBASE_TELEMETRY_PATH, app=firebase_app)
+            self.logs_ref = firebase_db.reference("access_logs", app=firebase_app)
+
+            self.message = "Bước 2: Đọc Telemetry từ Pi"
             initial_tele = self.telemetry_ref.get()
             with self.lock:
                 self.telemetry = initial_tele if isinstance(initial_tele, dict) else {}
+                self._tele_fetched_at = time.time()
 
-            # Đánh dấu connected ngay sau khi kết nối & đọc xong dữ liệu ban đầu
+            # Đánh dấu connected ngay lập tức sau khi đọc được Telemetry!
             self.status = "connected"
             self.message = "Realtime listener đang hoạt động"
             self._ready_event.set()
 
-            self.listener = self.reference.listen(self._handle_database_event)
-            self.telemetry_listener = self.telemetry_ref.listen(self._handle_telemetry_event)
+            # Đồng bộ LPR & access_logs và bật listener (không chặn telemetry)
+            try:
+                self._publish(self.reference.get())
+                db.upsert_access_logs_from_firebase(self.logs_ref.get())
+            except Exception:
+                logger.exception("Lỗi đồng bộ ban đầu LPR/access_logs.")
 
-            # 3. Đồng bộ node access_logs từ Firebase về SQLite Web
-            self.logs_ref = firebase_db.reference("access_logs", app=firebase_app)
-            db.upsert_access_logs_from_firebase(self.logs_ref.get())
-            self.logs_listener = self.logs_ref.listen(self._handle_access_logs_event)
-
-            # 4. Đọc & lắng nghe khung hình camera từ Pi (nếu Pi có đẩy lên)
-            self.camera_ref = firebase_db.reference("camera/latest_frame", app=firebase_app)
-            self._update_camera_frame(self.camera_ref.get())
-            self.camera_listener = self.camera_ref.listen(self._handle_camera_event)
-
-            self.status = "connected"
-            self.message = "Realtime listener đang hoạt động"
-            logger.info(
-                "Firebase Realtime Database đã kết nối tại node %s và %s.",
-                Config.FIREBASE_LPR_PATH,
-                Config.FIREBASE_TELEMETRY_PATH
-            )
+            try:
+                self.listener = self.reference.listen(self._handle_database_event)
+                self.telemetry_listener = self.telemetry_ref.listen(self._handle_telemetry_event)
+                self.logs_listener = self.logs_ref.listen(self._handle_access_logs_event)
+            except Exception:
+                logger.exception("Lỗi SSE listener Firebase (vẫn dùng polling dự phòng).")
+            logger.info("Firebase Realtime Database đã kết nối thành công.")
         except ImportError:
             self.status = "needs_dependency"
             self.message = "Chưa cài firebase-admin; cài theo requirements.txt"
             self._ready_event.set()
             logger.exception("Thiếu thư viện Firebase Admin SDK.")
-        except Exception:
+        except Exception as e:
             self.status = "connection_error"
-            self.message = "Không thể kết nối Firebase; kiểm tra credential, quyền và databaseURL"
+            self.message = f"Lỗi kết nối Firebase: {e}"
             self._ready_event.set()
             logger.exception("Khởi tạo Firebase Admin SDK thất bại.")
 
