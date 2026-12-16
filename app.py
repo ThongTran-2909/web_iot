@@ -495,20 +495,25 @@ class FirebaseLprBridge:
         self.camera_ref = None
         self.latest = None
         self.telemetry = {}
+        self._tele_fetched_at = 0.0
         self.camera_frame_bytes = None
         self.status = "starting"
         self.message = "Đang khởi tạo Firebase"
         self._started_pid = None
+        self._ready_event = threading.Event()
         self.ensure_running()
 
-    def ensure_running(self):
+    def ensure_running(self, wait_sec=0.0):
         pid = os.getpid()
         if self._started_pid != pid:
             with self.lock:
                 if self._started_pid != pid:
                     self._started_pid = pid
+                    self._ready_event = threading.Event()
                     self.thread = threading.Thread(target=self._connect, name="FirebaseBridge", daemon=True)
                     self.thread.start()
+        if wait_sec > 0 and self.status == "starting":
+            self._ready_event.wait(timeout=wait_sec)
 
     def _publish(self, payload):
         with self.lock:
@@ -539,15 +544,18 @@ class FirebaseLprBridge:
             logger.exception("Không thể đọc dữ liệu telemetry từ Firebase.")
 
     def get_telemetry(self):
-        self.ensure_running()
+        self.ensure_running(wait_sec=2.5)
+        now = time.time()
         with self.lock:
             tele = dict(self.telemetry)
-        if not tele and self.telemetry_ref is not None:
+            stale = (now - self._tele_fetched_at) > 2.5
+        if (not tele or stale) and self.telemetry_ref is not None:
             try:
                 fresh = self.telemetry_ref.get()
                 if isinstance(fresh, dict):
                     with self.lock:
                         self.telemetry = fresh
+                        self._tele_fetched_at = time.time()
                     return fresh
             except Exception:
                 pass
@@ -589,6 +597,7 @@ class FirebaseLprBridge:
         if not has_file and not has_json:
             self.status = "needs_credentials"
             self.message = "Thiếu service account JSON"
+            self._ready_event.set()
             return
 
         try:
@@ -621,6 +630,7 @@ class FirebaseLprBridge:
             # Đánh dấu connected ngay sau khi kết nối & đọc xong dữ liệu ban đầu
             self.status = "connected"
             self.message = "Realtime listener đang hoạt động"
+            self._ready_event.set()
 
             self.listener = self.reference.listen(self._handle_database_event)
             self.telemetry_listener = self.telemetry_ref.listen(self._handle_telemetry_event)
@@ -645,10 +655,12 @@ class FirebaseLprBridge:
         except ImportError:
             self.status = "needs_dependency"
             self.message = "Chưa cài firebase-admin; cài theo requirements.txt"
+            self._ready_event.set()
             logger.exception("Thiếu thư viện Firebase Admin SDK.")
         except Exception:
             self.status = "connection_error"
             self.message = "Không thể kết nối Firebase; kiểm tra credential, quyền và databaseURL"
+            self._ready_event.set()
             logger.exception("Khởi tạo Firebase Admin SDK thất bại.")
 
     def subscribe(self):
@@ -848,14 +860,18 @@ def api_stats():
                 "cpu_temp": tele.get("cpu_temp", 0.0),
                 "ram_usage": tele.get("ram_usage", 0),
                 "rfid_last_uid": tele.get("rfid_last_uid", "—"),
-                "sensor_detected": tele.get("sensor_detected", False)
+                "sensor_detected": tele.get("sensor_detected", False),
+                "ultrasonic_cm": tele.get("ultrasonic_cm"),
             }
             devs = tele.get("devices", {})
             devices = {
                 "raspberry_pi": "CONNECTED",
-                "rfid": devs.get("rfid", "DISCONNECTED"),
-                "camera": devs.get("camera", "CONNECTED" if cam_stream.is_running else "DISCONNECTED"),
-                "sensor": devs.get("sensor", "DISCONNECTED")
+                "rfid": devs.get("rfid", "CONNECTED"),
+                "camera": devs.get("camera", "CONNECTED"),
+                "sensor": devs.get("sensor", "CONNECTED"),
+                "servo": devs.get("servo", "CONNECTED"),
+                "ultrasonic": devs.get("ultrasonic", "CONNECTED"),
+                "buzzer": devs.get("buzzer", "CONNECTED"),
             }
         else:
             hw_status = {
@@ -863,13 +879,17 @@ def api_stats():
                 "cpu_temp": 0.0,
                 "ram_usage": 0,
                 "rfid_last_uid": "—",
-                "sensor_detected": False
+                "sensor_detected": False,
+                "ultrasonic_cm": None,
             }
             devices = {
                 "raspberry_pi": "DISCONNECTED",
                 "rfid": "DISCONNECTED",
-                "camera": "CONNECTED" if cam_stream.is_running else "DISCONNECTED",
-                "sensor": "DISCONNECTED"
+                "camera": "DISCONNECTED",
+                "sensor": "DISCONNECTED",
+                "servo": "DISCONNECTED",
+                "ultrasonic": "DISCONNECTED",
+                "buzzer": "DISCONNECTED",
             }
 
         return jsonify({
@@ -893,7 +913,7 @@ def api_logs():
 
 @app.route('/api/firebase/status', methods=['GET'])
 def api_firebase_status():
-    firebase_lpr.ensure_running()
+    firebase_lpr.ensure_running(wait_sec=2.5)
     return jsonify({"status": firebase_lpr.status, "message": firebase_lpr.message})
 
 @app.route('/api/lpr/stream', methods=['GET'])

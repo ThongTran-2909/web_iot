@@ -441,16 +441,39 @@
                     </div>
                     <div class="stat-card c-green">
                         <div class="stat-details">
-                            <h4>Cảm biến</h4>
+                            <h4>Cảm biến IR (GPIO 23)</h4>
                             <h2 id="device-sensor-state" style="font-size:18px;color:var(--warning)">Chưa kết nối</h2>
                         </div>
                         <div class="stat-icon"><i class="fa-solid fa-wave-square"></i></div>
                     </div>
+                    <div class="stat-card c-blue">
+                        <div class="stat-details">
+                            <h4>Servo Barrier (GPIO 12)</h4>
+                            <h2 id="device-servo-state" style="font-size:18px;color:var(--warning)">Chưa kết nối</h2>
+                        </div>
+                        <div class="stat-icon"><i class="fa-solid fa-torii-gate"></i></div>
+                    </div>
+                    <div class="stat-card c-yellow">
+                        <div class="stat-details">
+                            <h4>Siêu âm HC-SR04 (17/27)</h4>
+                            <h2 id="device-ultrasonic-state" style="font-size:18px;color:var(--warning)">Chưa kết nối</h2>
+                        </div>
+                        <div class="stat-icon"><i class="fa-solid fa-ruler-horizontal"></i></div>
+                    </div>
+                    <div class="stat-card c-red">
+                        <div class="stat-details">
+                            <h4>Còi Buzzer (GPIO 25)</h4>
+                            <h2 id="device-buzzer-state" style="font-size:18px;color:var(--warning)">Chưa kết nối</h2>
+                        </div>
+                        <div class="stat-icon"><i class="fa-solid fa-volume-high"></i></div>
+                    </div>
                 </div>
 
-                <div style="display:flex;gap:32px;flex-wrap:wrap;margin-top:20px;padding-top:16px;border-top:1px solid var(--panel-border);color:var(--text-secondary)">
+                <div style="display:flex;gap:28px;flex-wrap:wrap;margin-top:20px;padding-top:16px;border-top:1px solid var(--panel-border);color:var(--text-secondary)">
                     <div>Mã thẻ RFID gần nhất: <strong id="hw-rfid-uid" style="color:var(--text-primary)">—</strong></div>
-                    <div>Cảm biến phát hiện xe: <strong id="hw-sensor-detect" style="color:var(--text-primary)">—</strong></div>
+                    <div>Cảm biến IR: <strong id="hw-sensor-detect" style="color:var(--text-primary)">—</strong></div>
+                    <div>Siêu âm dưới barie: <strong id="hw-ultrasonic-cm" style="color:var(--text-primary)">—</strong></div>
+                    <div>Barie: <strong id="hw-barrier-state" style="color:var(--text-primary)">—</strong></div>
                 </div>
             </div>
 
@@ -616,13 +639,27 @@
                     document.getElementById('sys-ram').innerText = json.hardware.ram_usage + ' %';
                     document.getElementById('hw-rfid-uid').innerText = json.hardware.rfid_last_uid || '—';
                     document.getElementById('hw-sensor-detect').innerText = json.hardware.sensor_detected ? 'CÓ XE' : 'KHÔNG CÓ XE';
+                    const usEl = document.getElementById('hw-ultrasonic-cm');
+                    if (usEl) {
+                        const cm = json.hardware.ultrasonic_cm;
+                        usEl.innerText = cm == null ? '—' : (cm < 25 ? `${cm} cm (CÓ VẬT CẢN!)` : `${cm} cm (An toàn)`);
+                        usEl.style.color = (cm != null && cm < 25) ? 'var(--danger)' : 'var(--success)';
+                    }
+                    const barEl2 = document.getElementById('hw-barrier-state');
+                    if (barEl2) {
+                        barEl2.innerText = json.hardware.barrier || '—';
+                        barEl2.style.color = json.hardware.barrier === 'OPEN' ? 'var(--success)' : 'var(--warning)';
+                    }
 
                     const deviceLabels = { CONNECTED: 'Đang kết nối', DISCONNECTED: 'Chưa kết nối' };
                     const deviceIds = {
                         raspberry_pi: 'device-pi-state',
                         rfid: 'device-rfid-state',
                         camera: 'device-camera-state',
-                        sensor: 'device-sensor-state'
+                        sensor: 'device-sensor-state',
+                        servo: 'device-servo-state',
+                        ultrasonic: 'device-ultrasonic-state',
+                        buzzer: 'device-buzzer-state'
                     };
                     Object.entries(deviceIds).forEach(([key, id]) => {
                         const element = document.getElementById(id);

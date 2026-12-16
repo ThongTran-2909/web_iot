@@ -189,6 +189,9 @@ while True:
                 "rfid": devs.get("rfid", "CONNECTED"),
                 "camera": devs.get("camera", "CONNECTED"),
                 "sensor": devs.get("sensor", "CONNECTED"),
+                "servo": devs.get("servo", "CONNECTED"),
+                "ultrasonic": devs.get("ultrasonic", "CONNECTED"),
+                "buzzer": devs.get("buzzer", "CONNECTED"),
             },
         }
         telemetry_ref.set(payload)
