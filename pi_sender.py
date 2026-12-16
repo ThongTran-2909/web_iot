@@ -10,7 +10,11 @@ from firebase_admin import credentials, db
 import os
 CRED_PATH = os.getenv("FIREBASE_SERVICE_ACCOUNT_PATH", "rcos-firebase-admin.json")
 DB_URL = os.getenv("FIREBASE_DATABASE_URL", "https://rcos-2b5e6-default-rtdb.asia-southeast1.firebasedatabase.app")
-SQLITE_PATH = os.getenv("SQLITE_PATH", "rcos_enterprise.db")
+SQLITE_PATH = os.getenv(
+    "SQLITE_PATH",
+    "database/parking.db" if os.path.exists("database/parking.db") else "rcos_enterprise.db"
+)
+STATE_FILE = ".pi_sender_state.json"
 
 cred = credentials.Certificate(CRED_PATH)
 firebase_admin.initialize_app(cred, {"databaseURL": DB_URL})
@@ -19,7 +23,26 @@ telemetry_ref = db.reference("telemetry")
 logs_ref = db.reference("access_logs")
 lpr_latest_ref = db.reference("lpr/latest")
 
-last_synced_id = 0  # Lưu ID dòng cuối cùng đã đẩy lên Firebase
+
+def _load_sync_state():
+    try:
+        import json
+        with open(STATE_FILE, "r") as f:
+            return json.load(f)
+    except Exception:
+        return {"gate_id": 0, "vehicle_id": 0, "access_id": 0}
+
+
+def _save_sync_state(state):
+    try:
+        import json
+        with open(STATE_FILE, "w") as f:
+            json.dump(state, f)
+    except Exception:
+        pass
+
+
+sync_state = _load_sync_state()
 
 
 def get_cpu_temp():
@@ -31,33 +54,82 @@ def get_cpu_temp():
 
 
 def sync_sqlite_to_firebase():
-    """Đọc các dòng mới trong SQLite và đẩy lên node access_logs trên Firebase"""
-    global last_synced_id
+    """Đọc các dòng mới trong SQLite (gate_logs, vehicle_logs, access_logs) và đẩy lên Firebase"""
+    global sync_state
     try:
         conn = sqlite3.connect(SQLITE_PATH)
         conn.row_factory = sqlite3.Row
         c = conn.cursor()
-        c.execute(
-            "SELECT id, plate, status, confidence, vehicle_type, action_time "
-            "FROM access_logs WHERE id > ? ORDER BY id ASC",
-            (last_synced_id,)
-        )
-        rows = c.fetchall()
+
+        c.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        tables = {r[0] for r in c.fetchall()}
+
+        pushed = []
+        if "gate_logs" in tables:
+            c.execute(
+                "SELECT id, plate_number, rfid_uid, direction, status, confidence, created_at "
+                "FROM gate_logs WHERE id > ? ORDER BY id ASC",
+                (sync_state.get("gate_id", 0),)
+            )
+            for row in c.fetchall():
+                rec = {
+                    "id": row["id"],
+                    "firebase_key": f"gate_{row['id']}",
+                    "plate": row["plate_number"],
+                    "rfid_uid": row["rfid_uid"],
+                    "direction": row["direction"],
+                    "status": row["status"],
+                    "confidence": round(float(row["confidence"] or 0.0), 1),
+                    "vehicle_type": "CAR",
+                    "action_time": row["created_at"],
+                }
+                pushed.append(("gate_id", row["id"], rec))
+
+        if "vehicle_logs" in tables:
+            c.execute(
+                "SELECT id, plate_number, vehicle_type, direction, timestamp, confidence "
+                "FROM vehicle_logs WHERE id > ? ORDER BY id ASC",
+                (sync_state.get("vehicle_id", 0),)
+            )
+            for row in c.fetchall():
+                rec = {
+                    "id": row["id"],
+                    "firebase_key": f"veh_{row['id']}",
+                    "plate": row["plate_number"],
+                    "rfid_uid": "",
+                    "status": "ALLOWED",
+                    "confidence": round(float(row["confidence"] or 0.0), 1),
+                    "vehicle_type": (row["vehicle_type"] or "VEHICLE").upper(),
+                    "action_time": row["timestamp"],
+                    "direction": row["direction"],
+                }
+                pushed.append(("vehicle_id", row["id"], rec))
+
+        if "access_logs" in tables and "gate_logs" not in tables and "vehicle_logs" not in tables:
+            c.execute(
+                "SELECT id, plate, status, confidence, vehicle_type, action_time "
+                "FROM access_logs WHERE id > ? ORDER BY id ASC",
+                (sync_state.get("access_id", 0),)
+            )
+            for row in c.fetchall():
+                rec = dict(row)
+                rec["firebase_key"] = f"acc_{row['id']}"
+                pushed.append(("access_id", row["id"], rec))
+
         conn.close()
 
-        for row in rows:
-            record = dict(row)
-            # Đẩy từng dòng lên node access_logs/<id>
-            logs_ref.child(str(record["id"])).set(record)
-            last_synced_id = record["id"]
+        for state_key, row_id, record in pushed:
+            logs_ref.child(record["firebase_key"]).set(record)
+            sync_state[state_key] = row_id
+            _save_sync_state(sync_state)
 
-            # Cập nhật luôn biển số mới nhất vào lpr/latest
             lpr_latest_ref.set({
                 "plate": record["plate"],
                 "confidence": record["confidence"],
-                "timestamp": record["action_time"]
+                "timestamp": record["action_time"],
+                "rfid_uid": record.get("rfid_uid", ""),
             })
-            print(f"  -> Đã đồng bộ SQLite ID={record['id']} | Biển số: {record['plate']}")
+            print(f"  -> Đã đồng bộ [{record['firebase_key']}] | Biển số: {record['plate']}")
     except Exception as e:
         print("Lỗi đọc/đồng bộ SQLite:", e)
 

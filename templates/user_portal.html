@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RCOS Smart Parking | Cổng thông tin Khách</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #09090b;
+            --panel: #18181b;
+            --border: #27272a;
+            --text: #f4f4f5;
+            --muted: #a1a1aa;
+            --blue: #3b82f6;
+            --green: #10b981;
+            --red: #ef4444;
+            --amber: #f59e0b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Inter', 'Segoe UI', sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            font-size: 14px;
+        }
+        .topbar {
+            background: var(--panel);
+            border-bottom: 1px solid var(--border);
+            padding: 14px 28px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 800; }
+        .brand i { color: var(--blue); }
+        .user-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+        .pill {
+            background: #09090b;
+            border: 1px solid var(--border);
+            padding: 6px 12px;
+            border-radius: 999px;
+            font-size: 13px;
+            color: var(--muted);
+        }
+        .pill strong { color: #fff; }
+        .btn {
+            padding: 8px 14px;
+            border-radius: 8px;
+            border: none;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            font-size: 13px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-blue { background: var(--blue); color: #fff; }
+        .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+        .btn-outline:hover { background: rgba(255,255,255,0.06); }
+
+        .container { max-width: 1200px; margin: 24px auto; padding: 0 20px; display: grid; gap: 20px; }
+        .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+        .card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        .card h2 { font-size: 16px; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+        .card h2 i { color: var(--blue); }
+
+        .status-box {
+            padding: 18px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: #09090b;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .badge {
+            padding: 5px 12px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            display: inline-block;
+        }
+        .b-in { background: rgba(16,185,129,0.18); color: var(--green); border: 1px solid rgba(16,185,129,0.4); }
+        .b-out { background: rgba(161,161,170,0.15); color: var(--muted); border: 1px solid var(--border); }
+        .b-pending { background: rgba(245,158,11,0.18); color: var(--amber); }
+        .b-approved { background: rgba(16,185,129,0.18); color: var(--green); }
+        .b-rejected { background: rgba(239,68,68,0.18); color: var(--red); }
+
+        .search-row { display: flex; gap: 10px; margin-bottom: 14px; }
+        input, select, textarea {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: #09090b;
+            color: #fff;
+            font-size: 13.5px;
+            outline: none;
+        }
+        input:focus, select:focus, textarea:focus { border-color: var(--blue); }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+        th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
+        th { color: var(--muted); font-weight: 600; }
+        .table-wrap { overflow-x: auto; max-height: 320px; overflow-y: auto; }
+        .form-grid { display: grid; gap: 10px; }
+        .msg-ok { color: var(--green); font-size: 13px; margin-top: 8px; }
+        .msg-err { color: var(--red); font-size: 13px; margin-top: 8px; }
+    </style>
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <i class="fa-solid fa-car"></i>
+            <span>RCOS <span style="color: var(--blue);">USER PORTAL</span></span>
+        </div>
+        <div class="user-actions">
+            <span class="pill">Xin chào: <strong>{{ current_user.full_name }}</strong> ({{ current_user.username }})</span>
+            <span class="pill">Biển số: <strong id="user-plate">{{ current_user.plate_number or 'Chưa gắn' }}</strong></span>
+            <span class="pill">RFID: <strong id="user-rfid">{{ current_user.rfid_uid or 'Chưa gắn' }}</strong></span>
+            {% if current_user.role == 'admin' %}
+            <a href="/" class="btn btn-blue"><i class="fa-solid fa-gauge"></i> Trang Admin</a>
+            {% endif %}
+            <a href="/logout" class="btn btn-outline"><i class="fa-solid fa-right-from-bracket"></i> Đăng xuất</a>
+        </div>
+    </header>
+
+    <main class="container">
+        <div class="grid-2">
+            <!-- TRẠNG THÁI XE CỦA TÔI -->
+            <section class="card">
+                <h2><i class="fa-solid fa-circle-check"></i> Trạng thái xe của bạn (SQLite)</h2>
+                <div class="status-box" id="my-status-box">
+                    <div>
+                        <div style="font-size: 13px; color: var(--muted);">Xe gắn với tài khoản</div>
+                        <div style="font-size: 20px; font-weight: 800; margin: 4px 0;" id="my-plate-display">
+                            {{ current_user.plate_number or 'Chưa đăng ký biển số' }}
+                        </div>
+                        <div style="font-size: 12.5px; color: var(--muted);" id="my-last-time">Đang tải dữ liệu SQLite...</div>
+                    </div>
+                    <span class="badge b-out" id="my-parking-badge">Đang kiểm tra</span>
+                </div>
+            </section>
+
+            <!-- TRA CỨU NHANH SQLITE -->
+            <section class="card">
+                <h2><i class="fa-solid fa-magnifying-glass"></i> Tra cứu xe nhanh trong SQLite</h2>
+                <div class="search-row">
+                    <input type="text" id="lookup-input" placeholder="Nhập biển số (vd: 99-H7 7060) hoặc mã RFID (26:65:02:07)">
+                    <button type="button" class="btn btn-blue" onclick="lookupVehicle()">Tra cứu</button>
+                </div>
+                <div id="lookup-result" style="font-size: 13px; color: var(--muted);">
+                    Nhập biển số hoặc UID thẻ để truy vấn trực tiếp từ cơ sở dữ liệu SQLite.
+                </div>
+            </section>
+        </div>
+
+        <!-- LỊCH SỬ XE -->
+        <section class="card">
+            <h2><i class="fa-solid fa-clock-rotate-left"></i> Lịch sử xe ra / vào của bạn</h2>
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Thời gian</th>
+                            <th>Biển số</th>
+                            <th>Mã RFID</th>
+                            <th>Hướng</th>
+                            <th>Trạng thái</th>
+                            <th>Độ tin cậy AI</th>
+                        </tr>
+                    </thead>
+                    <tbody id="my-history-body">
+                        <tr><td colspan="6" style="color: var(--muted);">Đang tải...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- GỬI REQUEST CHO ADMIN -->
+        <div class="grid-2">
+            <section class="card">
+                <h2><i class="fa-solid fa-paper-plane"></i> Tạo Request gửi Admin (Lưu SQLite)</h2>
+                <form class="form-grid" onsubmit="submitRequest(event)">
+                    <select id="req-type">
+                        <option value="REGISTER_VEHICLE">Đăng ký / Đổi biển số & thẻ RFID</option>
+                        <option value="REPORT_PLATE">Báo sai nhận diện biển số</option>
+                        <option value="OPEN_GATE">Yêu cầu hỗ trợ mở cổng</option>
+                        <option value="OTHER">Yêu cầu khác</option>
+                    </select>
+                    <input type="text" id="req-plate" placeholder="Biển số xe (vd: 99-H7 7060)" value="{{ current_user.plate_number }}">
+                    <input type="text" id="req-rfid" placeholder="Mã thẻ RFID (vd: 26:65:02:07)" value="{{ current_user.rfid_uid }}">
+                    <textarea id="req-note" rows="3" placeholder="Ghi chú chi tiết cho Admin..."></textarea>
+                    <button type="submit" class="btn btn-blue" style="justify-content: center;">Gửi Request</button>
+                    <div id="req-msg"></div>
+                </form>
+            </section>
+
+            <section class="card">
+                <h2><i class="fa-solid fa-list-check"></i> Request đã gửi</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Loại</th>
+                                <th>Biển số / Thẻ</th>
+                                <th>Trạng thái</th>
+                                <th>Phản hồi Admin</th>
+                            </tr>
+                        </thead>
+                        <tbody id="my-requests-body">
+                            <tr><td colspan="4" style="color: var(--muted);">Đang tải...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <script>
+        async function loadMyVehicles() {
+            const res = await fetch('/api/user/my-vehicles');
+            const json = await res.json();
+            if (json.status !== 'success') return;
+
+            const badge = document.getElementById('my-parking-badge');
+            const lastTime = document.getElementById('my-last-time');
+            if (!json.history || json.history.length === 0) {
+                badge.className = 'badge b-out';
+                badge.textContent = 'Chưa có lượt gửi';
+                lastTime.textContent = 'Chưa ghi nhận lượt ra/vào nào trong SQLite.';
+            } else if (json.in_parking) {
+                badge.className = 'badge b-in';
+                badge.textContent = 'ĐANG TRONG BÃI';
+                lastTime.textContent = `Vào lúc: ${json.latest.action_time} | RFID: ${json.latest.rfid_uid || '—'}`;
+            } else {
+                badge.className = 'badge b-out';
+                badge.textContent = 'ĐÃ RA KHỎI BÃI';
+                lastTime.textContent = `Cập nhật lúc: ${json.latest.action_time} | RFID: ${json.latest.rfid_uid || '—'}`;
+            }
+
+            const tbody = document.getElementById('my-history-body');
+            if (!json.history.length) {
+                tbody.innerHTML = '<tr><td colspan="6" style="color: var(--muted);">Chưa có dữ liệu.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = json.history.map(r => `
+                <tr>
+                    <td>${r.action_time || ''}</td>
+                    <td><strong>${r.plate || ''}</strong></td>
+                    <td>${r.rfid_uid || '—'}</td>
+                    <td><span class="badge ${r.direction === 'IN' ? 'b-in' : 'b-out'}">${r.direction || 'IN'}</span></td>
+                    <td>${r.status || 'ALLOWED'}</td>
+                    <td>${r.confidence != null ? Number(r.confidence).toFixed(1) + '%' : '—'}</td>
+                </tr>
+            `).join('');
+        }
+
+        async function lookupVehicle() {
+            const q = document.getElementById('lookup-input').value.trim();
+            const out = document.getElementById('lookup-result');
+            if (!q) {
+                out.innerHTML = '<span style="color:var(--amber)">Vui lòng nhập biển số hoặc mã thẻ RFID.</span>';
+                return;
+            }
+            const res = await fetch('/api/vehicle/lookup?q=' + encodeURIComponent(q));
+            const json = await res.json();
+            if (json.status !== 'success') {
+                out.innerHTML = `<span style="color:var(--red)">${json.message}</span>`;
+                return;
+            }
+            if (!json.history.length) {
+                out.innerHTML = `Không tìm thấy dữ liệu nào cho <strong>${q}</strong> trong SQLite.`;
+                return;
+            }
+            const stateBadge = json.in_parking
+                ? '<span class="badge b-in">ĐANG TRONG BÃI</span>'
+                : '<span class="badge b-out">ĐÃ RA BÃI</span>';
+            out.innerHTML = `
+                <div style="margin-bottom:8px;">Kết quả cho <strong>${q}</strong> (${json.history.length} lượt): ${stateBadge}</div>
+                <div style="font-size:12.5px;">Gần nhất: <strong>${json.latest.plate}</strong> | ${json.latest.direction} | ${json.latest.action_time}</div>
+            `;
+        }
+
+        async function loadMyRequests() {
+            const res = await fetch('/api/requests');
+            const json = await res.json();
+            const tbody = document.getElementById('my-requests-body');
+            if (!json.data || !json.data.length) {
+                tbody.innerHTML = '<tr><td colspan="4" style="color: var(--muted);">Bạn chưa gửi yêu cầu nào.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = json.data.map(r => {
+                const cls = r.status === 'APPROVED' ? 'b-approved' : (r.status === 'REJECTED' ? 'b-rejected' : 'b-pending');
+                return `
+                    <tr>
+                        <td>${r.request_type}</td>
+                        <td>${r.plate_number || '—'} / ${r.rfid_uid || '—'}</td>
+                        <td><span class="badge ${cls}">${r.status}</span></td>
+                        <td>${r.admin_note || r.note || '—'}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        async function submitRequest(e) {
+            e.preventDefault();
+            const msg = document.getElementById('req-msg');
+            const payload = {
+                request_type: document.getElementById('req-type').value,
+                plate_number: document.getElementById('req-plate').value,
+                rfid_uid: document.getElementById('req-rfid').value,
+                note: document.getElementById('req-note').value,
+            };
+            const res = await fetch('/api/requests', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
+            const json = await res.json();
+            if (json.status === 'success') {
+                msg.className = 'msg-ok';
+                msg.textContent = json.message;
+                document.getElementById('req-note').value = '';
+                loadMyRequests();
+            } else {
+                msg.className = 'msg-err';
+                msg.textContent = json.message || 'Lỗi gửi request';
+            }
+        }
+
+        loadMyVehicles();
+        loadMyRequests();
+        setInterval(loadMyVehicles, 5000);
+    </script>
+</body>
+</html>

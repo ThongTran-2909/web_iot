@@ -290,6 +290,9 @@
             <div class="nav-item" onclick="switchTab('tab-devices', this)">
                 <i class="fa-solid fa-microchip"></i> Boards & Ngoại Vi
             </div>
+            <div class="nav-item" onclick="switchTab('tab-users-requests', this)">
+                <i class="fa-solid fa-users-gear"></i> User & Request
+            </div>
             <div class="nav-item" onclick="switchTab('tab-settings', this)">
                 <i class="fa-solid fa-sliders"></i> Cấu hình
             </div>
@@ -314,9 +317,11 @@
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <img src="https://ui-avatars.com/api/?name=Admin+RCOS&background=3b82f6&color=fff&rounded=true" width="36" height="36" alt="Avatar">
                     <div style="line-height: 1.2;">
-                        <div style="font-weight: 700; color: #fff;">Quản trị viên</div>
-                        <div style="font-size: 12px; color: var(--success);">Đang trực</div>
+                        <div style="font-weight: 700; color: #fff;">{{ current_user.full_name if current_user else 'Quản trị viên' }}</div>
+                        <div style="font-size: 12px; color: var(--success);">Admin đang trực</div>
                     </div>
+                    <a href="/portal" style="margin-left:8px; padding:6px 10px; border-radius:6px; border:1px solid var(--panel-border); color:var(--text-primary); text-decoration:none; font-size:12px;">Cổng Khách</a>
+                    <a href="/logout" style="padding:6px 10px; border-radius:6px; background:rgba(239,68,68,0.18); color:#fca5a5; text-decoration:none; font-size:12px; font-weight:600;">Đăng xuất</a>
                 </div>
             </div>
         </header>
@@ -394,9 +399,13 @@
         <!-- TAB 2: DỮ LIỆU SQLITE -->
         <section id="tab-logs" class="page-content">
             <div class="panel" style="flex:1;">
-                <div class="panel-header">
+                <div class="panel-header" style="gap: 12px; flex-wrap: wrap;">
                     <div class="panel-title"><i class="fa-solid fa-database"></i> Trích xuất Dữ liệu SQLite</div>
-                    <button class="btn btn-export"><i class="fa-solid fa-file-csv"></i> Xuất file CSV</button>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <input type="text" id="admin-log-search" placeholder="Tìm biển số / RFID..." style="padding:7px 10px; border-radius:6px; border:1px solid var(--panel-border); background:#09090b; color:#fff; font-size:13px;">
+                        <button style="padding:8px 14px; border-radius:6px; border:none; background:var(--accent-blue); color:#fff; cursor:pointer; font-weight:600;" onclick="searchAdminLogs()">Tra cứu</button>
+                        <a href="/api/admin/logs/export.csv" class="btn btn-export" style="text-decoration:none;"><i class="fa-solid fa-file-csv"></i> Xuất file CSV</a>
+                    </div>
                 </div>
                 <div class="data-table-wrapper">
                     <table>
@@ -473,7 +482,67 @@
             </div>
         </section>
 
-        <!-- TAB 4: CẤU HÌNH -->
+        <!-- TAB 4: USER & REQUEST -->
+        <section id="tab-users-requests" class="page-content">
+            <div class="panel" style="margin-bottom: 20px;">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-inbox"></i> Yêu Cầu Từ Khách Hàng (SQLite)</div>
+                    <button onclick="loadAdminRequests()" style="padding:6px 12px; border-radius:6px; border:1px solid var(--panel-border); background:#09090b; color:#fff; cursor:pointer;">Làm mới</button>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Tài khoản</th>
+                                <th>Loại yêu cầu</th>
+                                <th>Biển số / RFID</th>
+                                <th>Ghi chú</th>
+                                <th>Trạng thái</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-requests-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <div class="panel-title"><i class="fa-solid fa-users"></i> Quản Lý Tài Khoản</div>
+                </div>
+                <form onsubmit="createAdminUser(event)" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:16px;">
+                    <input type="text" id="new-u-name" placeholder="Username *" required style="padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#09090b; color:#fff;">
+                    <input type="password" id="new-u-pass" placeholder="Mật khẩu *" required style="padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#09090b; color:#fff;">
+                    <input type="text" id="new-u-full" placeholder="Họ tên" style="padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#09090b; color:#fff;">
+                    <select id="new-u-role" style="padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#09090b; color:#fff;">
+                        <option value="user">Khách (User)</option>
+                        <option value="admin">Quản trị (Admin)</option>
+                    </select>
+                    <input type="text" id="new-u-plate" placeholder="Biển số" style="padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#09090b; color:#fff;">
+                    <input type="text" id="new-u-rfid" placeholder="Mã RFID" style="padding:8px; border-radius:6px; border:1px solid var(--panel-border); background:#09090b; color:#fff;">
+                    <button type="submit" style="padding:8px 14px; border-radius:6px; border:none; background:var(--accent-blue); color:#fff; font-weight:600; cursor:pointer;">+ Tạo tài khoản</button>
+                </form>
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Username</th>
+                                <th>Họ tên</th>
+                                <th>Quyền</th>
+                                <th>Biển số</th>
+                                <th>RFID UID</th>
+                                <th>Xóa</th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin-users-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 5: CẤU HÌNH -->
         <section id="tab-settings" class="page-content">
             <div class="panel">
                 <div class="panel-header">
@@ -505,6 +574,10 @@
             document.getElementById(tabId).classList.add('active');
             element.classList.add('active');
             if (tabId === 'tab-logs') fetchLogsTable();
+            if (tabId === 'tab-users-requests') {
+                loadAdminRequests();
+                loadAdminUsers();
+            }
         }
 
         // 3. Biểu đồ Chart.js
@@ -675,6 +748,119 @@
             } catch (e) { console.error("Logs Fetch Error: ", e); }
         }
         fetchLogsTable();
+
+        // 7. Quản lý Tra cứu SQLite, Request & User cho Admin
+        async function searchAdminLogs() {
+            const q = document.getElementById('admin-log-search').value.trim();
+            const res = await fetch('/api/admin/logs/search?q=' + encodeURIComponent(q));
+            const json = await res.json();
+            if (json.status !== 'success') return;
+            const tbody = document.getElementById('db-table-body');
+            tbody.innerHTML = '';
+            json.data.forEach(row => {
+                let pillClass = 'pill-manual';
+                if (row.status === 'ALLOWED') pillClass = 'pill-allowed';
+                if (String(row.status).startsWith('DENIED')) pillClass = 'pill-denied';
+                const conf = Number(row.confidence || 0).toFixed(1);
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="color:var(--text-secondary); font-family:monospace">${row.source === 'gate_logs' ? 'G' : 'L'}-${row.id}</td>
+                    <td><span class="plate-box">${row.plate}</span></td>
+                    <td><span class="progress-text">${conf}% (${row.direction || 'IN'})</span></td>
+                    <td><span class="status-pill ${pillClass}">${row.status}</span></td>
+                    <td>${row.rfid_uid || row.vehicle_type || '—'}</td>
+                    <td style="color:var(--text-secondary)">${row.action_time}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        async function loadAdminRequests() {
+            const res = await fetch('/api/requests');
+            const json = await res.json();
+            const tbody = document.getElementById('admin-requests-body');
+            if (!json.data || !json.data.length) {
+                tbody.innerHTML = '<tr><td colspan="7" style="color:var(--text-secondary)">Chưa có yêu cầu nào.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = json.data.map(r => {
+                const pill = r.status === 'APPROVED' ? 'pill-allowed' : (r.status === 'REJECTED' ? 'pill-denied' : 'pill-manual');
+                const actions = r.status === 'PENDING'
+                    ? `<button onclick="decideReq(${r.id}, 'APPROVED')" style="padding:4px 8px;border:none;border-radius:4px;background:var(--success);color:#fff;cursor:pointer;margin-right:4px;">Duyệt</button>
+                       <button onclick="decideReq(${r.id}, 'REJECTED')" style="padding:4px 8px;border:none;border-radius:4px;background:var(--danger);color:#fff;cursor:pointer;">Từ chối</button>`
+                    : (r.admin_note || 'Đã xử lý');
+                return `
+                    <tr>
+                        <td>#${r.id}</td>
+                        <td><strong>${r.username}</strong></td>
+                        <td>${r.request_type}</td>
+                        <td>${r.plate_number || '—'} / ${r.rfid_uid || '—'}</td>
+                        <td>${r.note || '—'}</td>
+                        <td><span class="status-pill ${pill}">${r.status}</span></td>
+                        <td>${actions}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        async function decideReq(id, status) {
+            const note = prompt(status === 'APPROVED' ? 'Ghi chú duyệt (có thể để trống):' : 'Lý do từ chối:', '') || '';
+            await fetch(`/api/admin/requests/${id}/decision`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status, admin_note: note })
+            });
+            loadAdminRequests();
+            loadAdminUsers();
+        }
+
+        async function loadAdminUsers() {
+            const res = await fetch('/api/admin/users');
+            const json = await res.json();
+            const tbody = document.getElementById('admin-users-body');
+            if (!json.data) return;
+            tbody.innerHTML = json.data.map(u => `
+                <tr>
+                    <td>${u.id}</td>
+                    <td><strong>${u.username}</strong></td>
+                    <td>${u.full_name}</td>
+                    <td><span class="status-pill ${u.role === 'admin' ? 'pill-allowed' : 'pill-manual'}">${u.role.toUpperCase()}</span></td>
+                    <td>${u.plate_number || '—'}</td>
+                    <td>${u.rfid_uid || '—'}</td>
+                    <td>${u.username === 'admin' ? '—' : `<button onclick="deleteAdminUser(${u.id})" style="padding:4px 8px;border:none;border-radius:4px;background:var(--danger);color:#fff;cursor:pointer;">Xóa</button>`}</td>
+                </tr>
+            `).join('');
+        }
+
+        async function createAdminUser(e) {
+            e.preventDefault();
+            const payload = {
+                username: document.getElementById('new-u-name').value,
+                password: document.getElementById('new-u-pass').value,
+                full_name: document.getElementById('new-u-full').value,
+                role: document.getElementById('new-u-role').value,
+                plate_number: document.getElementById('new-u-plate').value,
+                rfid_uid: document.getElementById('new-u-rfid').value,
+            };
+            const res = await fetch('/api/admin/users', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            if (json.status !== 'success') {
+                alert(json.message || 'Lỗi tạo tài khoản');
+                return;
+            }
+            e.target.reset();
+            loadAdminUsers();
+        }
+
+        async function deleteAdminUser(id) {
+            if (!confirm('Xóa tài khoản này?')) return;
+            await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
+            loadAdminUsers();
+        }
     </script>
 </body>
 </html>
