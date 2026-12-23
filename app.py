@@ -621,6 +621,7 @@ class FirebaseLprBridge:
             self.reference = firebase_db.reference(Config.FIREBASE_LPR_PATH, app=firebase_app)
             self.telemetry_ref = firebase_db.reference(Config.FIREBASE_TELEMETRY_PATH, app=firebase_app)
             self.logs_ref = firebase_db.reference("access_logs", app=firebase_app)
+            self.cmd_ref = firebase_db.reference("commands/gate", app=firebase_app)
 
             self.message = "Bước 2: Đọc Telemetry từ Pi"
             initial_tele = self.telemetry_ref.get()
@@ -1070,9 +1071,28 @@ def api_admin_clear_logs():
             firebase_lpr.logs_ref.delete()
         if firebase_lpr.reference is not None:
             firebase_lpr.reference.delete()
+        if getattr(firebase_lpr, "cmd_ref", None) is not None:
+            firebase_lpr.cmd_ref.set({"id": int(time.time() * 1000), "gate": "ALL", "action": "CLEAR", "by": session.get("username", "admin")})
     except Exception as e:
         logger.warning(f"Lỗi xóa Firebase logs: {e}")
-    return jsonify({"status": "success", "message": "Đã xóa sạch lịch sử SQLite & Firebase!"})
+    return jsonify({"status": "success", "message": "Đã xóa sạch lịch sử SQLite, Firebase & gửi lệnh xóa xuống Pi!"})
+
+
+@app.route('/api/admin/gate', methods=['POST'])
+@admin_required
+def api_admin_gate_control():
+    data = request.get_json(silent=True) or {}
+    gate = str(data.get("gate", "")).strip().upper()
+    action = str(data.get("action", "")).strip().upper()
+    if gate not in ("VAO", "RA") or action not in ("OPEN", "CLOSE"):
+        return jsonify({"status": "error", "message": "Tham số không hợp lệ (gate: VAO/RA, action: OPEN/CLOSE)."}), 400
+    firebase_lpr.ensure_running()
+    cmd_ref = getattr(firebase_lpr, "cmd_ref", None)
+    if cmd_ref is None:
+        return jsonify({"status": "error", "message": "Firebase chưa sẵn sàng để gửi lệnh xuống Pi."}), 503
+    payload = {"id": int(time.time() * 1000), "gate": gate, "action": action, "by": session.get("username", "admin")}
+    cmd_ref.set(payload)
+    return jsonify({"status": "success", "message": f"Đã gửi lệnh {'MỞ' if action == 'OPEN' else 'ĐÓNG'} cổng {gate} xuống Raspberry Pi!", "data": payload})
 
 
 @app.route('/api/admin/logs/export.csv', methods=['GET'])

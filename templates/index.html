@@ -475,6 +475,15 @@
                     <div>Siêu âm dưới barie: <strong id="hw-ultrasonic-cm" style="color:var(--text-primary)">—</strong></div>
                     <div>Barie: <strong id="hw-barrier-state" style="color:var(--text-primary)">—</strong></div>
                 </div>
+
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px;padding-top:16px;border-top:1px solid var(--panel-border)">
+                    <span style="color:var(--text-secondary);font-weight:600;margin-right:6px;"><i class="fa-solid fa-gamepad"></i> Điều khiển cổng từ xa (2 chiều → Pi):</span>
+                    <button onclick="sendGateCmd('VAO','OPEN')" style="padding:8px 14px;border-radius:6px;border:none;background:#16a34a;color:#fff;font-weight:600;cursor:pointer;">Mở Cổng Vào</button>
+                    <button onclick="sendGateCmd('VAO','CLOSE')" style="padding:8px 14px;border-radius:6px;border:1px solid #16a34a;background:#09090b;color:#4ade80;font-weight:600;cursor:pointer;">Đóng Cổng Vào</button>
+                    <button onclick="sendGateCmd('RA','OPEN')" style="padding:8px 14px;border-radius:6px;border:none;background:#d97706;color:#fff;font-weight:600;cursor:pointer;">Mở Cổng Ra</button>
+                    <button onclick="sendGateCmd('RA','CLOSE')" style="padding:8px 14px;border-radius:6px;border:1px solid #d97706;background:#09090b;color:#fbbf24;font-weight:600;cursor:pointer;">Đóng Cổng Ra</button>
+                    <span id="gate-cmd-msg" style="font-size:13px;color:var(--text-secondary);margin-left:8px;"></span>
+                </div>
             </div>
 
             <div class="panel">
@@ -882,6 +891,22 @@
             if (!confirm('Xóa tài khoản này?')) return;
             await fetch(`/api/admin/users/${id}`, { method: 'DELETE' });
             loadAdminUsers();
+        }
+
+        async function sendGateCmd(gate, action) {
+            const msgEl = document.getElementById('gate-cmd-msg');
+            if (msgEl) msgEl.innerText = 'Đang gửi lệnh...';
+            try {
+                const res = await fetch('/api/admin/gate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ gate, action })
+                });
+                const json = await res.json();
+                if (msgEl) msgEl.innerText = json.message || 'Đã gửi!';
+            } catch (e) {
+                if (msgEl) msgEl.innerText = 'Lỗi kết nối server!';
+            }
         }
 
         async function clearAllLogs() {
